@@ -370,6 +370,21 @@ contract SementsulV3Pool {
     uint24 public fee;
     int24 public tickSpacing;
 
+    /// @notice Если задан, ликвидность может добавлять и снимать ТОЛЬКО этот
+    /// адрес. Ноль означает обычный, открытый для всех пул.
+    ///
+    /// Зачем это нужно. Все экономические защиты от JIT (задержка вестинга,
+    /// штраф за разворот) работают против бота, который ВХОДИТ В ТОТ ЖЕ пул,
+    /// что и честный LP. Но если в пуле единственный LP — владелец, то
+    /// конкурировать физически не с кем: JIT-бот не может занять долю
+    /// ликвидности, которой он не владеет. Это не «затрудняет» JIT, а
+    /// убирает саму возможность: нет второго поставщика — нет и фронтранна.
+    ///
+    /// Цена решения: пул перестаёт быть публичным. Никто, кроме владельца,
+    /// не может дать ему ликвидность, поэтому глубина растёт только за его
+    /// счёт, а комиссии целиком достаются ему же.
+    address public lpGate;
+
     uint160 public sqrtPriceX96;
     int24 public tick;
     uint128 public liquidity;
@@ -464,12 +479,16 @@ contract SementsulV3Pool {
         uint256 penalty0,
         uint256 penalty1
     );
+    event LpGateChanged(address indexed owner);
 
     constructor() {
         factory = msg.sender;
     }
 
-    function initialize(address _token0, address _token1, uint24 _fee, int24 _tickSpacing) external {
+    function initialize(address _token0, address _token1, uint24 _fee, int24 _tickSpacing)
+        external
+        returns (bool)
+    {
         require(msg.sender == factory, 'Sementsul: FORBIDDEN');
         require(token0 == address(0), 'Sementsul: ALREADY_INITIALIZED');
         token0 = _token0;
@@ -479,6 +498,22 @@ contract SementsulV3Pool {
         // больше не имеет смысла — у неё нет единственной комиссии.
         fee = _fee;
         tickSpacing = _tickSpacing;
+        return true;
+    }
+
+    /// @notice Закрыть пул: дальше ликвидность может трогать только `_owner`.
+    ///
+    /// Ставится ОДИН раз и после того, как в пул уже налита ликвидность,
+    /// поэтому «перехватить» чужой пул нельзя: тот, кто первым налил
+    /// ликвидность при открытом пуле, не может потом запретить остальным,
+    /// если не он создатель. Закрывать может только администратор фабрики.
+    ///
+    /// Ноль в качестве аргумента снимает ограничение, чтобы владелец мог
+    /// вернуть пул в публичный режим.
+    function setLpGate(address _owner) external {
+        require(msg.sender == SementsulV3Factory(factory).admin(), 'Sementsul: FORBIDDEN');
+        lpGate = _owner;
+        emit LpGateChanged(_owner);
     }
 
     /// @notice Начальная цена. Без неё нельзя посчитать, сколько токенов
@@ -515,6 +550,9 @@ contract SementsulV3Pool {
         require(tickLower >= MIN_TICK && tickUpper <= MAX_TICK, 'Sementsul: TICK_RANGE');
         require(tickLower % tickSpacing == 0 && tickUpper % tickSpacing == 0, 'Sementsul: TICK_SPACING');
         require(sqrtPriceX96 != 0, 'Sementsul: NOT_INITIALIZED');
+        // Закрытый пул: единственный поставщик ликвидности — владелец.
+        // Это и есть защита от JIT: боту некуда встать.
+        require(lpGate == address(0) || msg.sender == lpGate, 'Sementsul: LP_CLOSED');
 
         _modifyPosition(recipient, tickLower, tickUpper, int128(amount));
 
