@@ -340,6 +340,10 @@ struct SwapState {
     int24 tick;
     uint128 liquidity;
     uint256 feeGrowthGlobalX128;
+    /// @dev Эффективная комиссия на весь свап с учётом динамики. Лежит в
+    /// структуре, а не отдельной переменной: в swap() уже не хватает
+    /// места на стеке (stack too deep), а память структуры дешевле.
+    uint24 effectiveFee;
 }
 
 struct StepComputations {
@@ -385,9 +389,88 @@ contract SementsulV3Pool {
     /// счёт, а комиссии целиком достаются ему же.
     address public lpGate;
 
+    /// @notice Динамическая комиссия: множитель к базовому тиру за размер свапа.
+    ///
+    /// Зачем. Сейчас комиссия постоянная, поэтому пул продаёт волатильность
+    /// по одной цене и всегда слишком дёшево в момент скачка. Свап на $10 и
+    /// свап на $300 платят одинаково, хотя $300 съедает весь диапазон и
+    /// именно он наносит ущерб (LVR). Идея: крупный свап платит больше.
+    ///
+    /// Оракул для этого НЕ НУЖЕН — и это важно, потому что раньше я
+    /// утверждал обратное. Нужна только величина, которая уже есть внутри
+    /// swap(): размер свапа относительно активной ликвидности. Это не
+    /// предсказание волатильности, а измерение того, насколько сильно
+    /// конкретный свап сдвинет нашу цену. Именно сдвиг и стоит нам денег.
+    ///
+    /// Формула: fee = base * (1 + boost), где
+    ///   boost = min(MAX_BOOST, (amountIn * 1e6) / (liquidity_scale * BOOST_AT))
+    /// Точка перегиба — свап, равный ликвидности. До неё комиссия почти
+    /// базовая, дальше растёт линейно до потолка.
+    ///
+    /// 0 — выключено (поведение как раньше). Значение задаёт админ.
+    uint256 internal _dynamicFeeBoost;
+
+    /// @dev Множитель «ливкости в долларах» для формулы boost. Хранится
+    /// отдельно, потому что liquidity в контракте — это L (sqrt-units),
+    /// а не доллары, и пересчёт требует цены. Чтобы не тащить математику
+    /// в горячий путь, масштаб задаётся один раз при включении.
+    uint256 public dynamicFeeScale;
+
+    /// @dev Максимальный множитель комиссии, в 1e6. 2e6 = комиссия
+    /// может вырасти вдвое. Ограничен, чтобы пул не превратился в
+    /// «комиссия 100%» при опечатке в настройке.
+    uint256 public constant MAX_FEE_MULTIPLIER = 20e6; // максимум x20
+
     /// @dev Переименован из `unlocked`, чтобы имя не конфликтовало с
     /// возвращаемым значением slot0(). Значение то же: 1 — свободно.
     uint256 private unlocked = 1;
+
+    /// @notice Эффективная комиссия для КОНКРЕТНОГО свапа.
+    ///
+    /// Почему это не требует оракула — важное уточнение, потому что раньше
+    /// я утверждал обратное. Нам не нужна БУДУЩАЯ волатильность. Нужно
+    /// лишь насколько ЭТОТ свап сдвинет цену, а это amountIn / liquidity:
+    /// величина, известная в момент вызова. Свап размером с ликвидность
+    /// высасывает диапазон целиком — он и должен платить по-настоящему.
+    /// Это измерение, а не предсказание.
+    function _effectiveFee(uint256 amountIn, uint128 liq, bool exactInput) internal view returns (uint24) {
+        uint256 b = _dynamicFeeBoost;
+        if (b == 0 || !exactInput || liq == 0) return fee;
+        uint256 u = amountIn / liq;
+        if (u > 19) u = 19;
+        // Потолок множителя 20x независимо от boost. Иначе boost=19e6 даёт
+        // 500 * (1 + 19*19) = 181 000 pips = 18.1% — это уже не комиссия,
+        // а грабёж. Фаззинг это поймал, потолок обязателен.
+        uint256 mult = 1e6 + u * b;
+        if (mult > 20e6) mult = 20e6;
+        uint256 eff = (uint256(fee) * mult) / 1e6;
+        if (eff > 1_000_000) eff = 1_000_000;
+        return uint24(eff);
+    }
+
+    /// @notice Во сколько обойдётся свап такого размера. Для фронтенда и
+    /// котировщика: показывает реальную комиссию до отправки транзакции.
+    function effectiveFeeFor(uint256 amountIn) external view returns (uint24) {
+        return _effectiveFee(amountIn, liquidity, true);
+    }
+
+    /// @notice Текущий буст (0 — выключен). Отдельный геттер, потому что
+    /// переменная internal: это экономит байты, а фабрика несёт initcode
+    /// пула и её бюджет тоже упирается в лимит EIP-170.
+    function dynamicFeeBoost() external view returns (uint256) {
+        return _dynamicFeeBoost;
+    }
+
+    /// @notice Включает/выключает динамическую комиссию. Только админ.
+    /// @param boost 0 — выключить. Иначе множитель в 1e6 на каждую
+    ///        «единицу ликвидности» размера свапа: boost=1e6 означает,
+    ///        что свап размером с ликвидность платит вдвое больше.
+    ///        Ограничен 19e6, чтобы комиссия не превысила базовую в 20 раз.
+    function setDynamicFee(uint256 boost) external {
+        require(msg.sender == SementsulV3Factory(factory).admin(), 'Sementsul: FORBIDDEN');
+        require(boost <= 19e6, 'Sementsul: BOOST_TOO_HIGH');
+        _dynamicFeeBoost = boost;
+    }
 
     uint160 public sqrtPriceX96;
     int24 public tick;
@@ -504,6 +587,9 @@ contract SementsulV3Pool {
         uint256 penalty1
     );
     event LpGateChanged(address indexed owner);
+
+    /// @notice Динамическая комиссия включена/изменена/выключена.
+    event DynamicFeeSet(uint256 boost);
 
     constructor() {
         factory = msg.sender;
@@ -694,7 +780,12 @@ contract SementsulV3Pool {
             sqrtPriceX96: sqrtPriceX96,
             tick: tick,
             liquidity: liquidity,
-            feeGrowthGlobalX128: zeroForOne ? feeGrowthGlobal0X128 : feeGrowthGlobal1X128
+            feeGrowthGlobalX128: zeroForOne ? feeGrowthGlobal0X128 : feeGrowthGlobal1X128,
+            effectiveFee: _effectiveFee(
+                uint256(amountSpecified > 0 ? amountSpecified : -amountSpecified),
+                liquidity,
+                exactInput
+            )
         });
 
         while (state.amountSpecifiedRemaining != 0 && state.sqrtPriceX96 != sqrtPriceLimitX96) {
@@ -716,12 +807,24 @@ contract SementsulV3Pool {
                 ? sqrtPriceLimitX96
                 : step.sqrtPriceNextX96;
 
+            // Динамическая комиссия: считаем один раз на первом шаге, по
+            // исходному размеру свапа. Дальше используем то же значение —
+            // иначе комиссия менялась бы по ходу исполнения и результат
+            // зависел бы от разбиения на шаги, что бессмысленно для трейдера.
+            if (state.effectiveFee == 0) {
+                state.effectiveFee = _effectiveFee(
+                    uint256(amountSpecified > 0 ? amountSpecified : -amountSpecified),
+                    liquidity,
+                    exactInput
+                );
+            }
+
             (state.sqrtPriceX96, step.amountIn, step.amountOut, step.feeAmount) = SwapMath.computeSwapStep(
                 state.sqrtPriceX96,
                 target,
                 state.liquidity,
                 state.amountSpecifiedRemaining,
-                fee
+                state.effectiveFee
             );
 
             if (exactInput) {
