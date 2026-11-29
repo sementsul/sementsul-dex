@@ -128,7 +128,7 @@ contract ForkTest is Test {
         assertGt(out, (amountIn * 998) / 1000, "output too low for 0.05% fee");
 
         // Цена сдвинулась — значит, пул действительно торговал.
-        (uint160 priceAfter, , , , ) = pool.slot0();
+        (uint160 priceAfter, , , , , , ) = pool.slot0();
         assertTrue(priceAfter != 79228162514264337593543950336, "price did not move");
     }
 

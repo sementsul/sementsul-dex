@@ -179,7 +179,7 @@ contract ReversalFeeTest is Test {
     }
 
     function _price() internal view returns (uint160 p) {
-        (p,,,,) = pool.slot0();
+        (p,,,,,,) = pool.slot0();
     }
 
     /// 1. Сэндвич: первое плечо бесплатно, обратное — со штрафом.

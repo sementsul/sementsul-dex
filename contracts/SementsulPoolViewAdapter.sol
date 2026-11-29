@@ -9,16 +9,15 @@ pragma solidity 0.8.24;
 //
 // ЧТО ОН ДЕЛАЕТ
 // -------------
-// Наш пул отдаёт slot0() из ПЯТИ полей, а Uniswap — из СЕМИ:
+// Раньше наш пул отдавал slot0() из ПЯТИ полей, а Uniswap — из СЕМИ, при
+// одинаковом селекторе 0x3850c7bd. Код, написанный под стандартный ABI,
+// читал наш ответ как Uniswap-овский и падал на шестом сдвиге:
+// `Position '191' is out of bounds ('0 < position < 160')`.
 //
-//   Uniswap: sqrtPriceX96, tick, observationIndex, observationCardinality,
-//            observationCardinalityNext, feeProtocol, unlocked
-//   наш:     sqrtPriceX96, tick, liquidity, fee, tickSpacing
-//
-// Код, написанный под стандартный ABI, читает наш ответ как Uniswap-овский
-// и получает мусор: на третьем слове вместо observationIndex оказывается
-// liquidity, и дальше всё едет. Этот адаптер переупаковывает ответ в
-// ожидаемую раскладку.
+// Теперь пул сам отдаёт 7 полей в раскладке Uniswap, и адаптер повторяет
+// его ответ один в один. Он оставлен, потому что на него уже ссылаются
+// фронтенд и внешние читатели, и потому что он же переупаковывает ticks()
+// и positions(), где расхождение ещё остаётся.
 //
 // ЧТО ОН НЕ ДЕЛАЕТ И НЕ МОЖЕТ
 // ---------------------------
@@ -77,9 +76,11 @@ interface ISementsulV3PoolAdapter {
         returns (
             uint160 sqrtPriceX96,
             int24 tick,
-            uint128 liquidity,
-            uint24 fee,
-            int24 tickSpacing
+            uint16 observationIndex,
+            uint16 observationCardinality,
+            uint16 observationCardinalityNext,
+            uint8 feeProtocol,
+            bool unlocked
         );
 
     function ticks(int24 tick)
@@ -152,8 +153,19 @@ contract SementsulPoolViewAdapter {
             bool unlocked
         )
     {
-        (sqrtPriceX96, tick,,,) = ISementsulV3PoolAdapter(POOL).slot0();
-        return (sqrtPriceX96, tick, 0, 0, 0, 0, true);
+        // Теперь наш пул сам отдаёт 7 полей в раскладке Uniswap.
+        // Адаптер оставлен для совместимости и повторяет ответ один в один.
+        (sqrtPriceX96, tick, observationIndex, observationCardinality, observationCardinalityNext, feeProtocol, unlocked) =
+            ISementsulV3PoolAdapter(POOL).slot0();
+        return (
+            sqrtPriceX96,
+            tick,
+            observationIndex,
+            observationCardinality,
+            observationCardinalityNext,
+            feeProtocol,
+            unlocked
+        );
     }
 
     /// @notice ticks в раскладке Uniswap: 8 полей.

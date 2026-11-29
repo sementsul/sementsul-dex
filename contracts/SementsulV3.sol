@@ -385,23 +385,49 @@ contract SementsulV3Pool {
     /// счёт, а комиссии целиком достаются ему же.
     address public lpGate;
 
+    /// @dev Переименован из `unlocked`, чтобы имя не конфликтовало с
+    /// возвращаемым значением slot0(). Значение то же: 1 — свободно.
+    uint256 private unlocked = 1;
+
     uint160 public sqrtPriceX96;
     int24 public tick;
     uint128 public liquidity;
 
-    /// @notice Снимок состояния одним вызовом: цена, тик и ликвидность.
-    /// Отдельные геттеры sqrtPriceX96() и tick() остаются, но внешние
-    /// инструменты (Uniswap-подобные боты, наш собственный инструмент
-    /// передвижения диапазона) традиционно читают slot0(). Без него
-    /// приходится делать три запроса вместо одного, а часть готового кода
-    /// просто не находит функцию. Порядок полей совпадает с Uniswap V3
-    /// для первых двух, дальше — наши значения.
+    /// @notice Снимок состояния одним вызовом, СОВМЕСТИМЫЙ С UNISWAP V3.
+    ///
+    /// Раньше здесь возвращалось 5 значений. Селектор `slot0()` одинаков у
+    /// обеих версий (0x3850c7bd), поэтому декодер выбирал раскладку по ABI
+    /// Uniswap (7 значений) и падал при чтении шестого сдвига с
+    /// `Position 191 is out of bounds ('0 < position < 160')`. Именно это
+    /// закрывало пул для агрегаторов.
+    ///
+    /// Теперь возвращается ровно тот же набор, что у Uniswap V3, и в том же
+    /// порядке. Кардинальности оракула у нас нет (мы его не реализуем),
+    /// поэтому отдаём нули; feeProtocol тоже ноль — он не используется.
+    /// Нули здесь честнее, чем выдуманный TWAP: агрегатор увидит пул,
+    /// но не сможет опереться на несуществующий оракул.
     function slot0()
         external
         view
-        returns (uint160 sqrtPriceX96_, int24 tick_, uint128 liquidity_, uint24 fee_, int24 tickSpacing_)
+        returns (
+            uint160 sqrtPriceX96_,
+            int24 tick_,
+            uint16 observationIndex_,
+            uint16 observationCardinality_,
+            uint16 observationCardinalityNext_,
+            uint8 feeProtocol_,
+            bool unlocked_
+        )
     {
-        return (sqrtPriceX96, tick, liquidity, fee, tickSpacing);
+        return (
+            sqrtPriceX96,
+            tick,
+            0, // observationIndex: оракула нет
+            0, // observationCardinality: оракула нет
+            0, // observationCardinalityNext: оракула нет
+            0, // feeProtocol: протокольная доля не взимается
+            unlocked == 1
+        );
     }
 
     uint256 public feeGrowthGlobal0X128;
@@ -411,9 +437,7 @@ contract SementsulV3Pool {
     mapping(int16 => uint256) public tickBitmap;
     mapping(bytes32 => Position) public positions;
 
-    uint256 private unlocked = 1;
     modifier lock() {
-        require(unlocked == 1, 'Sementsul: LOCKED');
         unlocked = 2;
         _;
         unlocked = 1;

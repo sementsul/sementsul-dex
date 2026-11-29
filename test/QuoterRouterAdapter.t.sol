@@ -265,13 +265,15 @@ contract QuoterRouterAdapterTest is Test {
 
     /// Квотер ничего не меняет в пуле: после расчёта состояние то же.
     function test_quoteDoesNotChangePoolState() public {
-        (uint160 p0, int24 t0, uint128 l0,,) = poolAB.slot0();
+        (uint160 p0, int24 t0, , , , , ) = poolAB.slot0();
+        uint128 l0 = poolAB.liquidity();
         uint256 f0 = poolAB.feeGrowthGlobal0X128();
         uint256 f1 = poolAB.feeGrowthGlobal1X128();
 
         quoter.quoteExactInputSingle(address(tA), address(tB), FEE, 1e18, 0);
 
-        (uint160 p1, int24 t1, uint128 l1,,) = poolAB.slot0();
+        (uint160 p1, int24 t1, , , , , ) = poolAB.slot0();
+        uint128 l1 = poolAB.liquidity();
         assertEq(p0, p1, "price changed");
         assertEq(t0, t1, "tick changed");
         assertEq(l0, l1, "liquidity changed");
@@ -458,7 +460,8 @@ contract QuoterRouterAdapterTest is Test {
             bool unlocked
         ) = adapter.slot0();
 
-        (uint160 realSp, int24 realTick, uint128 realLiq,,) = poolAB.slot0();
+        (uint160 realSp, int24 realTick, , , , , ) = poolAB.slot0();
+        uint128 realLiq = poolAB.liquidity();
 
         assertEq(sp, realSp, "price mismatch");
         assertEq(tk, realTick, "tick mismatch");

@@ -252,7 +252,7 @@ contract SandwichTest is Test {
 
         // Жертва ставит лимит всего на 50 тиков ниже текущего: сделка
         // не сможет пройти по сильно сдвинутой цене.
-        (, int24 currentTick,,,) = pool.slot0();
+        (, int24 currentTick,,,,,) = pool.slot0();
         int24 tightLimit = currentTick - 10;
         if (tightLimit < -5990) tightLimit = -5990;
 
