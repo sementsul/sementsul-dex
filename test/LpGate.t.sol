@@ -91,6 +91,9 @@ contract LpGateTest is Test {
 
         factory = IV3Factory(_deployFactory(fees, sp, admin));
         pool = IV3PoolGate(factory.createPool(address(tokenA), address(tokenB), FEE));
+        // initializePrice is admin-only now: a stranger must not be able to pick
+        // the opening price of an empty pool.
+        vm.prank(admin);
         pool.initializePrice(SQRT_1);
     }
 

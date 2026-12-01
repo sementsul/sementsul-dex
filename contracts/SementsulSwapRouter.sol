@@ -42,7 +42,7 @@ pragma solidity 0.8.24;
 // открыт для агрегаторов. Пул один и тот же — оба указывают на ту же
 // фабрику, а ликвидность живёт в пуле, не в роутере.
 
-import './interfaces.sol';
+import "./interfaces.sol";
 
 // ---------- структуры в раскладке Uniswap ----------
 //
@@ -104,6 +104,11 @@ interface SementsulV3PoolStd {
 
     function token0() external view returns (address);
     function token1() external view returns (address);
+
+    function slot0()
+        external
+        view
+        returns (uint160 sqrtPriceX96, int24 tick, uint16, uint16, uint16, uint8, bool);
 }
 
 interface ISementsulV3FactoryStd {
@@ -150,20 +155,20 @@ contract SementsulSwapRouter {
     address private _payer;
 
     modifier checkDeadline(uint256 deadline) {
-        require(block.timestamp <= deadline, 'SementsulRouter: EXPIRED');
+        require(block.timestamp <= deadline, "SementsulRouter: EXPIRED");
         _;
     }
 
     constructor(address _factory, address _wbnb) {
-        require(_factory != address(0), 'SementsulRouter: FACTORY_ZERO');
-        require(_wbnb != address(0), 'SementsulRouter: WBNB_ZERO');
+        require(_factory != address(0), "SementsulRouter: FACTORY_ZERO");
+        require(_wbnb != address(0), "SementsulRouter: WBNB_ZERO");
         FACTORY = _factory;
         WBNB = _wbnb;
     }
 
     receive() external payable {
         // BNB приходит только от WBNB.withdraw() при разворачивании.
-        require(msg.sender == WBNB, 'SementsulRouter: NOT_WBNB');
+        require(msg.sender == WBNB, "SementsulRouter: NOT_WBNB");
     }
 
     // ---------- точный вход ----------
@@ -186,7 +191,7 @@ contract SementsulSwapRouter {
             params.sqrtPriceLimitX96
         );
 
-        require(amountOut >= params.amountOutMinimum, 'SementsulRouter: TOO_LITTLE_RECEIVED');
+        require(amountOut >= params.amountOutMinimum, "SementsulRouter: TOO_LITTLE_RECEIVED");
     }
 
     /// @notice Обменять по маршруту из нескольких пулов.
@@ -206,17 +211,11 @@ contract SementsulSwapRouter {
             // контракту: следующее плечо забирает выход отсюда.
             address recipient = i == hops - 1 ? params.recipient : address(this);
             amount = _swapExactInput(
-                tokenIn,
-                tokenOut,
-                fee,
-                recipient,
-                amount,
-                i == 0 ? msg.sender : address(this),
-                0
+                tokenIn, tokenOut, fee, recipient, amount, i == 0 ? msg.sender : address(this), 0
             );
         }
 
-        require(amount >= params.amountOutMinimum, 'SementsulRouter: TOO_LITTLE_RECEIVED');
+        require(amount >= params.amountOutMinimum, "SementsulRouter: TOO_LITTLE_RECEIVED");
         amountOut = amount;
     }
 
@@ -240,7 +239,7 @@ contract SementsulSwapRouter {
             params.sqrtPriceLimitX96
         );
 
-        require(amountIn <= params.amountInMaximum, 'SementsulRouter: TOO_MUCH_REQUESTED');
+        require(amountIn <= params.amountInMaximum, "SementsulRouter: TOO_MUCH_REQUESTED");
     }
 
     /// @notice Получить ровно amountOut по маршруту.
@@ -260,17 +259,11 @@ contract SementsulSwapRouter {
             (address tokenIn, address tokenOut, uint24 fee) = decodeHop(params.path, i);
             address recipient = i == hops - 1 ? params.recipient : address(this);
             amount = _swapExactOutput(
-                tokenIn,
-                tokenOut,
-                fee,
-                recipient,
-                amount,
-                i == 0 ? msg.sender : address(this),
-                0
+                tokenIn, tokenOut, fee, recipient, amount, i == 0 ? msg.sender : address(this), 0
             );
         }
 
-        require(amount <= params.amountInMaximum, 'SementsulRouter: TOO_MUCH_REQUESTED');
+        require(amount <= params.amountInMaximum, "SementsulRouter: TOO_MUCH_REQUESTED");
         amountIn = amount;
     }
 
@@ -300,17 +293,17 @@ contract SementsulSwapRouter {
     /// читает ABI, а не имя.
     function unwrapWBNB(uint256 amountMinimum, address recipient) external payable {
         uint256 balance = IWBNBStd(WBNB).balanceOf(address(this));
-        require(balance >= amountMinimum, 'SementsulRouter: TOO_LITTLE_WBNB');
-        require(balance > 0, 'SementsulRouter: NOTHING_TO_UNWRAP');
+        require(balance >= amountMinimum, "SementsulRouter: TOO_LITTLE_WBNB");
+        require(balance > 0, "SementsulRouter: NOTHING_TO_UNWRAP");
 
         IWBNBStd(WBNB).withdraw(balance);
-        (bool ok,) = recipient.call{value: balance}('');
-        require(ok, 'SementsulRouter: BNB_SEND_FAILED');
+        (bool ok,) = recipient.call{value: balance}("");
+        require(ok, "SementsulRouter: BNB_SEND_FAILED");
     }
 
     /// @notice Завернуть BNB в WBNB.
     function wrapBNB(uint256 amountMinimum) external payable {
-        require(msg.value >= amountMinimum, 'SementsulRouter: TOO_LITTLE_BNB');
+        require(msg.value >= amountMinimum, "SementsulRouter: TOO_LITTLE_BNB");
         IWBNBStd(WBNB).deposit{value: msg.value}();
     }
 
@@ -318,8 +311,8 @@ contract SementsulSwapRouter {
     function refundBNB() external payable {
         uint256 balance = address(this).balance;
         if (balance > 0) {
-            (bool ok,) = msg.sender.call{value: balance}('');
-            require(ok, 'SementsulRouter: REFUND_FAILED');
+            (bool ok,) = msg.sender.call{value: balance}("");
+            require(ok, "SementsulRouter: REFUND_FAILED");
         }
     }
 
@@ -338,13 +331,14 @@ contract SementsulSwapRouter {
     function _pay(int256 amount0Delta, int256 amount1Delta, bytes calldata) private {
         // Платим только пулу, который сами и вызвали. Иначе посторонний
         // контракт мог бы дёрнуть callback и увести деньги.
-        require(msg.sender == _poolInUse, 'SementsulRouter: BAD_POOL');
+        require(msg.sender == _poolInUse, "SementsulRouter: BAD_POOL");
 
         uint256 owed = amount0Delta > 0 ? uint256(amount0Delta) : uint256(amount1Delta);
-        require(owed > 0, 'SementsulRouter: NOTHING_OWED');
+        require(owed > 0, "SementsulRouter: NOTHING_OWED");
 
-        address payToken =
-            amount0Delta > 0 ? SementsulV3PoolStd(msg.sender).token0() : SementsulV3PoolStd(msg.sender).token1();
+        address payToken = amount0Delta > 0
+            ? SementsulV3PoolStd(msg.sender).token0()
+            : SementsulV3PoolStd(msg.sender).token1();
 
         // Кто платит. Первое плечо оплачивает пользователь — своих денег у
         // роутера ещё нет. Последующие оплачиваются из того, что роутер
@@ -353,9 +347,9 @@ contract SementsulSwapRouter {
         // approve заранее было нельзя.
         address payer = _payer;
         if (payer == address(this)) {
-            require(IERC20(payToken).transfer(msg.sender, owed), 'SementsulRouter: PAY_FAILED');
+            require(IERC20(payToken).transfer(msg.sender, owed), "SementsulRouter: PAY_FAILED");
         } else {
-            require(IERC20(payToken).transferFrom(payer, msg.sender, owed), 'SementsulRouter: PAY_FAILED');
+            require(IERC20(payToken).transferFrom(payer, msg.sender, owed), "SementsulRouter: PAY_FAILED");
         }
     }
 
@@ -375,11 +369,12 @@ contract SementsulSwapRouter {
         bool zeroForOne = tokenIn == token0;
 
         uint160 limit = _limit(zeroForOne, limitFromCaller);
+        _checkLimitSide(pool, zeroForOne, limit);
 
         _poolInUse = pool;
         _payer = payer;
         (int256 amount0, int256 amount1) =
-            SementsulV3PoolStd(pool).swap(recipient, zeroForOne, int256(amountIn), limit, '');
+            SementsulV3PoolStd(pool).swap(recipient, zeroForOne, int256(amountIn), limit, "");
         _poolInUse = address(0);
         _payer = address(0);
 
@@ -400,11 +395,12 @@ contract SementsulSwapRouter {
         bool zeroForOne = tokenIn == token0;
 
         uint160 limit = _limit(zeroForOne, limitFromCaller);
+        _checkLimitSide(pool, zeroForOne, limit);
 
         _poolInUse = pool;
         _payer = payer;
         (int256 amount0, int256 amount1) =
-            SementsulV3PoolStd(pool).swap(recipient, zeroForOne, -int256(amountOut), limit, '');
+            SementsulV3PoolStd(pool).swap(recipient, zeroForOne, -int256(amountOut), limit, "");
         _poolInUse = address(0);
         _payer = address(0);
 
@@ -424,11 +420,34 @@ contract SementsulSwapRouter {
         }
 
         if (zeroForOne) {
-            require(fromCaller < MAX_SQRT_RATIO_STD && fromCaller > MIN_SQRT_RATIO_STD, 'SementsulRouter: BAD_LIMIT');
+            require(
+                fromCaller < MAX_SQRT_RATIO_STD && fromCaller > MIN_SQRT_RATIO_STD,
+                "SementsulRouter: BAD_LIMIT"
+            );
         } else {
-            require(fromCaller > MIN_SQRT_RATIO_STD && fromCaller < MAX_SQRT_RATIO_STD, 'SementsulRouter: BAD_LIMIT');
+            require(
+                fromCaller > MIN_SQRT_RATIO_STD && fromCaller < MAX_SQRT_RATIO_STD,
+                "SementsulRouter: BAD_LIMIT"
+            );
         }
         return fromCaller;
+    }
+
+    /// @dev Отсеять лимит, сдвинутый не в ту сторону от текущей цены.
+    /// @dev Пул сам это проверяет и откатывает обмен, но наружу уходит
+    /// 'Sementsul: PRICE_LIMIT', по которому не понять, что виноват
+    /// вызывающий, а не роутер. Говорим прямо.
+    /// @dev limit == 0 («до края») уже превращён _limit() в нужную границу,
+    /// поэтому такие значения не проверяем.
+    function _checkLimitSide(address pool, bool zeroForOne, uint160 limit) private view {
+        if (limit == MIN_SQRT_RATIO_STD + 1 || limit == MAX_SQRT_RATIO_STD - 1) return;
+
+        (uint160 price,,,,,,) = SementsulV3PoolStd(pool).slot0();
+        if (zeroForOne) {
+            require(limit < price, "SementsulRouter: LIMIT_WRONG_SIDE");
+        } else {
+            require(limit > price, "SementsulRouter: LIMIT_WRONG_SIDE");
+        }
     }
 
     /// @dev Найти пул и упорядочить токены.
@@ -437,19 +456,19 @@ contract SementsulSwapRouter {
         view
         returns (address token0, address pool)
     {
-        require(tokenIn != tokenOut, 'SementsulRouter: SAME_TOKEN');
+        require(tokenIn != tokenOut, "SementsulRouter: SAME_TOKEN");
 
         token0 = tokenIn < tokenOut ? tokenIn : tokenOut;
         address token1 = tokenIn < tokenOut ? tokenOut : tokenIn;
 
         pool = ISementsulV3FactoryStd(FACTORY).getPool(token0, token1, fee);
-        require(pool != address(0), 'SementsulRouter: POOL_NOT_FOUND');
-        require(ISementsulV3FactoryStd(FACTORY).isPool(pool), 'SementsulRouter: NOT_OUR_POOL');
+        require(pool != address(0), "SementsulRouter: POOL_NOT_FOUND");
+        require(ISementsulV3FactoryStd(FACTORY).isPool(pool), "SementsulRouter: NOT_OUR_POOL");
     }
 
     /// @dev Сколько шагов в упакованном маршруте.
     function _hopCount(bytes memory path) private pure returns (uint256) {
-        require(path.length >= 43 && (path.length - 20) % 23 == 0, 'SementsulRouter: BAD_PATH');
+        require(path.length >= 43 && (path.length - 20) % 23 == 0, "SementsulRouter: BAD_PATH");
         return (path.length - 20) / 23;
     }
 

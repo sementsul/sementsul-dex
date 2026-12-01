@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 pragma solidity 0.8.24;
 
-import './interfaces.sol';
-import './SementsulV3Math.sol';
+import "./interfaces.sol";
+import "./SementsulV3Math.sol";
 
 // Sementsul DEX — https://sementsul.net/
 //
@@ -124,11 +124,7 @@ contract SementsulV3Factory {
     uint256 public lastSwapBlock;
 
     event PoolCreated(
-        address indexed token0,
-        address indexed token1,
-        uint24 indexed fee,
-        int24 tickSpacing,
-        address pool
+        address indexed token0, address indexed token1, uint24 indexed fee, int24 tickSpacing, address pool
     );
     event PoolCountChanged(uint256 poolCount);
     event JitDelayChanged(uint24 indexed fee, uint64 previous, uint64 next);
@@ -136,7 +132,7 @@ contract SementsulV3Factory {
     event MaxReversalPenaltyChanged(uint24 previous, uint24 next);
 
     modifier onlyAdmin() {
-        require(msg.sender == admin, 'Sementsul: FORBIDDEN');
+        require(msg.sender == admin, "Sementsul: FORBIDDEN");
         _;
     }
 
@@ -144,16 +140,16 @@ contract SementsulV3Factory {
     /// @param _spacings Шаг тика для каждого тира, в том же порядке.
     /// @param _admin Администратор: управляет только задержкой JIT и штрафом.
     constructor(uint24[] memory _fees, int24[] memory _spacings, address _admin) {
-        require(_admin != address(0), 'Sementsul: ADMIN_ZERO');
-        require(_fees.length > 0 && _fees.length <= MAX_TIERS, 'Sementsul: TIER_COUNT');
-        require(_fees.length == _spacings.length, 'Sementsul: TIER_LENGTH');
+        require(_admin != address(0), "Sementsul: ADMIN_ZERO");
+        require(_fees.length > 0 && _fees.length <= MAX_TIERS, "Sementsul: TIER_COUNT");
+        require(_fees.length == _spacings.length, "Sementsul: TIER_LENGTH");
 
         for (uint256 i = 0; i < _fees.length; i++) {
             uint24 f = _fees[i];
             int24 s = _spacings[i];
-            require(f >= MIN_FEE && f <= MAX_FEE, 'Sementsul: FEE_RANGE');
-            require(s > 0 && s <= 16383, 'Sementsul: SPACING_RANGE');
-            require(tickSpacingFor[f] == 0, 'Sementsul: DUP_FEE');
+            require(f >= MIN_FEE && f <= MAX_FEE, "Sementsul: FEE_RANGE");
+            require(s > 0 && s <= 16383, "Sementsul: SPACING_RANGE");
+            require(tickSpacingFor[f] == 0, "Sementsul: DUP_FEE");
 
             tickSpacingFor[f] = s;
             feeTiers.push(f);
@@ -202,13 +198,13 @@ contract SementsulV3Factory {
 
     /// @notice Создать пул для пары в заданном тире.
     function createPool(address tokenA, address tokenB, uint24 _fee) external returns (address pool) {
-        require(tokenA != tokenB, 'Sementsul: IDENTICAL_ADDRESSES');
+        require(tokenA != tokenB, "SEM: SAME");
         (address token0, address token1) = tokenA < tokenB ? (tokenA, tokenB) : (tokenB, tokenA);
-        require(token0 != address(0), 'Sementsul: ZERO_ADDRESS');
+        require(token0 != address(0), "SEM: ZERO");
 
         int24 spacing = tickSpacingFor[_fee];
-        require(spacing != 0, 'Sementsul: FEE_NOT_ENABLED');
-        require(getPool[token0][token1][_fee] == address(0), 'Sementsul: POOL_EXISTS');
+        require(spacing != 0, "Sementsul: FEE_NOT_ENABLED");
+        require(getPool[token0][token1][_fee] == address(0), "Sementsul: POOL_EXISTS");
 
         // Соль включает комиссию: без неё пулы разных тиров одной пары
         // получили бы одинаковый адрес и второй createPool упал бы.
@@ -229,7 +225,7 @@ contract SementsulV3Factory {
         (address token0, address token1) = tokenA < tokenB ? (tokenA, tokenB) : (tokenB, tokenA);
         bytes32 salt = keccak256(abi.encode(token0, token1, _fee));
         bytes32 hash = keccak256(
-            abi.encodePacked(hex'ff', address(this), salt, keccak256(type(SementsulV3Pool).creationCode))
+            abi.encodePacked(hex"ff", address(this), salt, keccak256(type(SementsulV3Pool).creationCode))
         );
         pool = address(uint160(uint256(hash)));
     }
@@ -243,8 +239,8 @@ contract SementsulV3Factory {
     /// Право выключить защиту — единственное, что здесь есть. Администратор не
     /// может ни забрать ликвидность, ни изменить комиссию, ни подменить пул.
     function setJitDelayBlocks(uint24 _fee, uint64 _blocks) external onlyAdmin {
-        require(tickSpacingFor[_fee] != 0, 'Sementsul: FEE_NOT_ENABLED');
-        require(_blocks <= 200_000, 'Sementsul: DELAY_RANGE');
+        require(tickSpacingFor[_fee] != 0, "Sementsul: FEE_NOT_ENABLED");
+        require(_blocks <= 200_000, "Sementsul: DELAY_RANGE");
         emit JitDelayChanged(_fee, jitDelayBlocks[_fee], _blocks);
         jitDelayBlocks[_fee] = _blocks;
     }
@@ -258,8 +254,8 @@ contract SementsulV3Factory {
     /// защита от ошибки настройки. Потолок самой ставки задаётся отдельно в
     /// maxReversalPenalty и по умолчанию равен 10%.
     function setReversalPenaltyK(uint24 _fee, uint24 _k) external onlyAdmin {
-        require(tickSpacingFor[_fee] != 0, 'Sementsul: FEE_NOT_ENABLED');
-        require(_k <= 5_000_000, 'Sementsul: K_RANGE');
+        require(tickSpacingFor[_fee] != 0, "Sementsul: FEE_NOT_ENABLED");
+        require(_k <= 5_000_000, "Sementsul: K_RANGE");
         emit ReversalPenaltyChanged(_fee, reversalPenaltyK[_fee], _k);
         reversalPenaltyK[_fee] = _k;
     }
@@ -267,7 +263,7 @@ contract SementsulV3Factory {
     /// @notice Потолок ставки штрафа. Ограничен 10%: выше это уже не защита
     /// от сэндвича, а отъём денег у обычного трейдера, который ошибся курсом.
     function setMaxReversalPenalty(uint24 _max) external onlyAdmin {
-        require(_max <= 100_000, 'Sementsul: MAX_PENALTY_RANGE');
+        require(_max <= 100_000, "Sementsul: MAX_PENALTY_RANGE");
         emit MaxReversalPenaltyChanged(maxReversalPenalty, _max);
         maxReversalPenalty = _max;
     }
@@ -284,7 +280,7 @@ contract SementsulV3Factory {
     /// Вызывать может только пул этой фабрики: иначе любой контракт подделал
     /// бы «маршрут» одной транзакцией и обошёл штраф.
     function noteSwap(address pool) external returns (bool multiPoolRoute) {
-        require(isPool[msg.sender], 'Sementsul: FORBIDDEN');
+        require(isPool[msg.sender], "Sementsul: FORBIDDEN");
         pool; // параметр нужен для читаемости вызова на стороне пула
 
         if (lastSwapBlock == block.number && lastSwapPool != address(0) && lastSwapPool != msg.sender) {
@@ -467,8 +463,8 @@ contract SementsulV3Pool {
     ///        что свап размером с ликвидность платит вдвое больше.
     ///        Ограничен 19e6, чтобы комиссия не превысила базовую в 20 раз.
     function setDynamicFee(uint256 boost) external {
-        require(msg.sender == SementsulV3Factory(factory).admin(), 'Sementsul: FORBIDDEN');
-        require(boost <= 19e6, 'Sementsul: BOOST_TOO_HIGH');
+        require(msg.sender == SementsulV3Factory(factory).admin(), "Sementsul: FORBIDDEN");
+        require(boost <= 19e6, "Sementsul: BOOST_TOO_HIGH");
         _dynamicFeeBoost = boost;
     }
 
@@ -599,8 +595,8 @@ contract SementsulV3Pool {
         external
         returns (bool)
     {
-        require(msg.sender == factory, 'Sementsul: FORBIDDEN');
-        require(token0 == address(0), 'Sementsul: ALREADY_INITIALIZED');
+        require(msg.sender == factory, "Sementsul: FORBIDDEN");
+        require(token0 == address(0), "SEM: ALRDY");
         token0 = _token0;
         token1 = _token1;
         // Комиссия и шаг приходят от фабрики по конкретному тиру: одна фабрика
@@ -621,7 +617,7 @@ contract SementsulV3Pool {
     /// Ноль в качестве аргумента снимает ограничение, чтобы владелец мог
     /// вернуть пул в публичный режим.
     function setLpGate(address _owner) external {
-        require(msg.sender == SementsulV3Factory(factory).admin(), 'Sementsul: FORBIDDEN');
+        require(msg.sender == SementsulV3Factory(factory).admin(), "Sementsul: FORBIDDEN");
         lpGate = _owner;
         emit LpGateChanged(_owner);
     }
@@ -630,15 +626,51 @@ contract SementsulV3Pool {
     /// соответствует диапазону, поэтому обмен и ликвидность недоступны до
     /// этого вызова.
     function initializePrice(uint160 _sqrtPriceX96) external lock {
-        require(sqrtPriceX96 == 0, 'Sementsul: PRICE_SET');
+        // Only the factory admin may set a price WITHOUT liquidity attached.
+        // A naked price is the one thing a stranger must never be able to
+        // choose: whoever sets it decides the rate at which the first
+        // liquidity provider is then forced to deposit.
+        require(msg.sender == SementsulV3Factory(factory).admin(), "Sementsul: FORBIDDEN");
+        _setInitialPrice(_sqrtPriceX96);
+    }
+
+    /// @dev Одноразовая запись начальной цены. Общая для initializePrice и
+    /// mintInitial: дублировать её нельзя — фабрика встраивает creationCode
+    /// пула и упирается в лимит EIP-170.
+    function _setInitialPrice(uint160 _sqrtPriceX96) private {
+        require(sqrtPriceX96 == 0, "SEM: P_SET");
         require(
-            _sqrtPriceX96 > TickMath.MIN_SQRT_RATIO && _sqrtPriceX96 < TickMath.MAX_SQRT_RATIO,
-            'Sementsul: PRICE_RANGE'
+            _sqrtPriceX96 > TickMath.MIN_SQRT_RATIO && _sqrtPriceX96 < TickMath.MAX_SQRT_RATIO, "SEM: P_RNG"
         );
         sqrtPriceX96 = _sqrtPriceX96;
         int24 t = TickMath.getTickAtSqrtRatio(_sqrtPriceX96);
         tick = t;
         emit Initialize(_sqrtPriceX96, t);
+    }
+
+    /// @notice Bootstrap a fresh pool: set the opening price and fund it in
+    /// one transaction.
+    ///
+    /// @dev This exists because createPool registers a pool with no price.
+    /// Before it, a price could only be set by a separate initializePrice
+    /// call, which meant a stranger could pick the rate first and the first
+    /// real LP was stuck with it. Doing both steps atomically means a price
+    /// never exists on its own, so there is nothing to front-run.
+    ///
+    /// @dev Locked like mint(): without it a hostile token's transferFrom
+    /// could re-enter between the price write and the position update.
+    function mintInitial(uint160 _sqrtPriceX96, int24 tickLower, int24 tickUpper, uint128 amount)
+        external
+        lock
+        returns (uint256 amount0, uint256 amount1)
+    {
+        _setInitialPrice(_sqrtPriceX96);
+
+        // Reuse mint()'s checks and transfers instead of duplicating them. The call
+        // must be the internal one: this.mint() would make msg.sender the pool
+        // itself, so the position would be credited to the pool and the tokens
+        // would be pulled from the pool instead of from the caller.
+        (amount0, amount1) = _mint(msg.sender, tickLower, tickUpper, amount);
     }
 
     function getReserves() external view returns (uint256, uint256) {
@@ -655,24 +687,32 @@ contract SementsulV3Pool {
         lock
         returns (uint256 amount0, uint256 amount1)
     {
-        require(amount > 0, 'Sementsul: AMOUNT_ZERO');
-        require(tickLower < tickUpper, 'Sementsul: TICK_ORDER');
-        require(tickLower >= MIN_TICK && tickUpper <= MAX_TICK, 'Sementsul: TICK_RANGE');
-        require(tickLower % tickSpacing == 0 && tickUpper % tickSpacing == 0, 'Sementsul: TICK_SPACING');
-        require(sqrtPriceX96 != 0, 'Sementsul: NOT_INITIALIZED');
+        return _mint(recipient, tickLower, tickUpper, amount);
+    }
+
+    /// @dev Body of mint, usable from mintInitial without a self-call.
+    function _mint(address recipient, int24 tickLower, int24 tickUpper, uint128 amount)
+        private
+        returns (uint256 amount0, uint256 amount1)
+    {
+        require(amount > 0, "SEM: ZERO");
+        require(tickLower < tickUpper, "SEM: T_ORD");
+        require(tickLower >= MIN_TICK && tickUpper <= MAX_TICK, "SEM: T_RNG");
+        require(tickLower % tickSpacing == 0 && tickUpper % tickSpacing == 0, "SEM: T_SPC");
+        require(sqrtPriceX96 != 0, "SEM: NO_INT");
         // Закрытый пул: единственный поставщик ликвидности — владелец.
         // Это и есть защита от JIT: боту некуда встать.
-        require(lpGate == address(0) || msg.sender == lpGate, 'Sementsul: LP_CLOSED');
+        require(lpGate == address(0) || msg.sender == lpGate, "Sementsul: LP_CLOSED");
 
         _modifyPosition(recipient, tickLower, tickUpper, int128(amount));
 
         (amount0, amount1) = _amountsForLiquidity(sqrtPriceX96, tickLower, tickUpper, amount, true);
 
         if (amount0 > 0) {
-            require(IERC20(token0).transferFrom(msg.sender, address(this), amount0), 'Sementsul: TF_0');
+            require(IERC20(token0).transferFrom(msg.sender, address(this), amount0), "SEM: TF0");
         }
         if (amount1 > 0) {
-            require(IERC20(token1).transferFrom(msg.sender, address(this), amount1), 'Sementsul: TF_1');
+            require(IERC20(token1).transferFrom(msg.sender, address(this), amount1), "SEM: TF1");
         }
 
         emit Mint(msg.sender, recipient, tickLower, tickUpper, amount, amount0, amount1);
@@ -685,16 +725,16 @@ contract SementsulV3Pool {
         lock
         returns (uint256 amount0, uint256 amount1)
     {
-        require(amount > 0, 'Sementsul: AMOUNT_ZERO');
+        require(amount > 0, "SEM: ZERO");
         bytes32 key = _positionKey(msg.sender, tickLower, tickUpper);
-        require(positions[key].liquidity >= amount, 'Sementsul: INSUFFICIENT_LIQUIDITY');
+        require(positions[key].liquidity >= amount, "SEM: LOW_LIQ");
 
         _modifyPosition(msg.sender, tickLower, tickUpper, -int128(amount));
 
         (amount0, amount1) = _amountsForLiquidity(sqrtPriceX96, tickLower, tickUpper, amount, false);
 
-        if (amount0 > 0) require(IERC20(token0).transfer(msg.sender, amount0), 'Sementsul: T_0');
-        if (amount1 > 0) require(IERC20(token1).transfer(msg.sender, amount1), 'Sementsul: T_1');
+        if (amount0 > 0) require(IERC20(token0).transfer(msg.sender, amount0), "SEM: T0");
+        if (amount1 > 0) require(IERC20(token1).transfer(msg.sender, amount1), "SEM: T1");
 
         emit Burn(msg.sender, tickLower, tickUpper, amount, amount0, amount1);
     }
@@ -725,11 +765,11 @@ contract SementsulV3Pool {
 
         if (amount0 > 0) {
             position.tokensOwed0 -= amount0;
-            require(IERC20(token0).transfer(recipient, amount0), 'Sementsul: T_0');
+            require(IERC20(token0).transfer(recipient, amount0), "SEM: T0");
         }
         if (amount1 > 0) {
             position.tokensOwed1 -= amount1;
-            require(IERC20(token1).transfer(recipient, amount1), 'Sementsul: T_1');
+            require(IERC20(token1).transfer(recipient, amount1), "SEM: T1");
         }
         emit Collect(msg.sender, recipient, tickLower, tickUpper, amount0, amount1);
     }
@@ -761,13 +801,13 @@ contract SementsulV3Pool {
         uint160 sqrtPriceLimitX96,
         bytes calldata data
     ) external lock returns (int256 amount0, int256 amount1) {
-        require(amountSpecified != 0, 'Sementsul: AMOUNT_ZERO');
-        require(sqrtPriceX96 != 0, 'Sementsul: NOT_INITIALIZED');
+        require(amountSpecified != 0, "SEM: ZERO");
+        require(sqrtPriceX96 != 0, "SEM: NO_INT");
         require(
             zeroForOne
                 ? sqrtPriceLimitX96 < sqrtPriceX96 && sqrtPriceLimitX96 > TickMath.MIN_SQRT_RATIO
                 : sqrtPriceLimitX96 > sqrtPriceX96 && sqrtPriceLimitX96 < TickMath.MAX_SQRT_RATIO,
-            'Sementsul: PRICE_LIMIT'
+            "SEM: P_LIM"
         );
 
         // Снимок цены ДО обмена: по нему считается сдвиг для штрафа.
@@ -782,9 +822,7 @@ contract SementsulV3Pool {
             liquidity: liquidity,
             feeGrowthGlobalX128: zeroForOne ? feeGrowthGlobal0X128 : feeGrowthGlobal1X128,
             effectiveFee: _effectiveFee(
-                uint256(amountSpecified > 0 ? amountSpecified : -amountSpecified),
-                liquidity,
-                exactInput
+                uint256(amountSpecified > 0 ? amountSpecified : -amountSpecified), liquidity, exactInput
             )
         });
 
@@ -792,18 +830,15 @@ contract SementsulV3Pool {
             StepComputations memory step;
             step.sqrtPriceStartX96 = state.sqrtPriceX96;
 
-            (step.tickNext, step.initialized) = nextInitializedTickWithinOneWord(
-                state.tick,
-                tickSpacing,
-                zeroForOne
-            );
+            (step.tickNext, step.initialized) =
+                nextInitializedTickWithinOneWord(state.tick, tickSpacing, zeroForOne);
             if (step.tickNext < MIN_TICK) step.tickNext = MIN_TICK;
             if (step.tickNext > MAX_TICK) step.tickNext = MAX_TICK;
 
             step.sqrtPriceNextX96 = TickMath.getSqrtRatioAtTick(step.tickNext);
             uint160 target = (zeroForOne
-                ? step.sqrtPriceNextX96 < sqrtPriceLimitX96
-                : step.sqrtPriceNextX96 > sqrtPriceLimitX96)
+                    ? step.sqrtPriceNextX96 < sqrtPriceLimitX96
+                    : step.sqrtPriceNextX96 > sqrtPriceLimitX96)
                 ? sqrtPriceLimitX96
                 : step.sqrtPriceNextX96;
 
@@ -813,9 +848,7 @@ contract SementsulV3Pool {
             // зависел бы от разбиения на шаги, что бессмысленно для трейдера.
             if (state.effectiveFee == 0) {
                 state.effectiveFee = _effectiveFee(
-                    uint256(amountSpecified > 0 ? amountSpecified : -amountSpecified),
-                    liquidity,
-                    exactInput
+                    uint256(amountSpecified > 0 ? amountSpecified : -amountSpecified), liquidity, exactInput
                 );
             }
 
@@ -866,10 +899,7 @@ contract SementsulV3Pool {
         // обмен прошёл столько, сколько было, и остаток не потрачен. Поэтому
         // здесь нет требования liquidity > 0: при выходе за последний диапазон
         // обмен просто завершается по нулевому остатку входа.
-        require(
-            state.amountCalculated != 0 || state.sqrtPriceX96 != sqrtPriceX96,
-            'Sementsul: NO_SWAP'
-        );
+        require(state.amountCalculated != 0 || state.sqrtPriceX96 != sqrtPriceX96, "Sementsul: NO_SWAP");
 
         sqrtPriceX96 = state.sqrtPriceX96;
         tick = state.tick;
@@ -893,12 +923,10 @@ contract SementsulV3Pool {
         // Считаем в блоке, чтобы не добавлять локальные переменные в кадр
         // вызова: swap() и без того упирается в глубину стека.
         {
-            int256 received = exactInput
-                ? amountSpecified - state.amountSpecifiedRemaining
-                : state.amountCalculated;
-            int256 paid = exactInput
-                ? state.amountCalculated
-                : amountSpecified - state.amountSpecifiedRemaining;
+            int256 received =
+                exactInput ? amountSpecified - state.amountSpecifiedRemaining : state.amountCalculated;
+            int256 paid =
+                exactInput ? state.amountCalculated : amountSpecified - state.amountSpecifiedRemaining;
             (amount0, amount1) = zeroForOne ? (received, paid) : (paid, received);
         }
 
@@ -958,19 +986,23 @@ contract SementsulV3Pool {
         if (msg.sender.code.length == 0) {
             // ---- кошелёк: тянем деньги напрямую ----
             if (zeroForOne) {
-                if (amount1 < 0) require(IERC20(token1).transfer(recipient, uint256(-amount1)), 'Sementsul: OUT_1');
+                if (amount1 < 0) {
+                    require(IERC20(token1).transfer(recipient, uint256(-amount1)), "Sementsul: OUT_1");
+                }
                 if (amount0 > 0) {
                     require(
                         IERC20(token0).transferFrom(msg.sender, address(this), uint256(amount0) + penalty0),
-                        'Sementsul: IN_0'
+                        "Sementsul: IN_0"
                     );
                 }
             } else {
-                if (amount0 < 0) require(IERC20(token0).transfer(recipient, uint256(-amount0)), 'Sementsul: OUT_0');
+                if (amount0 < 0) {
+                    require(IERC20(token0).transfer(recipient, uint256(-amount0)), "Sementsul: OUT_0");
+                }
                 if (amount1 > 0) {
                     require(
                         IERC20(token1).transferFrom(msg.sender, address(this), uint256(amount1) + penalty1),
-                        'Sementsul: IN_1'
+                        "Sementsul: IN_1"
                     );
                 }
             }
@@ -981,11 +1013,15 @@ contract SementsulV3Pool {
         uint256 owed;
         address payToken;
         if (zeroForOne) {
-            if (amount1 < 0) require(IERC20(token1).transfer(recipient, uint256(-amount1)), 'Sementsul: OUT_1');
+            if (amount1 < 0) {
+                require(IERC20(token1).transfer(recipient, uint256(-amount1)), "Sementsul: OUT_1");
+            }
             owed = (amount0 > 0 ? uint256(amount0) : 0) + penalty0;
             payToken = token0;
         } else {
-            if (amount0 < 0) require(IERC20(token0).transfer(recipient, uint256(-amount0)), 'Sementsul: OUT_0');
+            if (amount0 < 0) {
+                require(IERC20(token0).transfer(recipient, uint256(-amount0)), "Sementsul: OUT_0");
+            }
             owed = (amount1 > 0 ? uint256(amount1) : 0) + penalty1;
             payToken = token1;
         }
@@ -1014,7 +1050,7 @@ contract SementsulV3Pool {
         // Единственная настоящая проверка оплаты: баланс должен вырасти хотя
         // бы на долг. Без неё контракт ответил бы на callback пустым телом и
         // получил выход бесплатно.
-        require(IERC20(payToken).balanceOf(address(this)) >= balanceBefore + owed, 'Sementsul: UNPAID');
+        require(IERC20(payToken).balanceOf(address(this)) >= balanceBefore + owed, "Sementsul: UNPAID");
     }
 
     /// @notice Оплата обмена, как в Uniswap V3.
@@ -1040,15 +1076,15 @@ contract SementsulV3Pool {
     function _payCallback(int256 amount0Delta, int256 amount1Delta, bytes calldata data) private {
         // Платит только тот, кого пул сам вызвал. Иначе посторонний контракт
         // мог бы «оплатить» чужой обмен и запутать учёт.
-        require(_callbackActive, 'Sementsul: NO_CALLBACK');
+        require(_callbackActive, "Sementsul: NO_CALLBACK");
         data; // маршрут читает сам вызывающий; пул его только возвращает
 
         // Платный токен — тот, который вызывающий отдаёт (положительная дельта).
         address payToken = amount0Delta > 0 ? token0 : token1;
         uint256 owed = _callbackOwed;
-        require(owed > 0, 'Sementsul: NOTHING_OWED');
+        require(owed > 0, "Sementsul: NOTHING_OWED");
 
-        require(IERC20(payToken).transferFrom(msg.sender, address(this), owed), 'Sementsul: CB_PAY');
+        require(IERC20(payToken).transferFrom(msg.sender, address(this), owed), "Sementsul: CB_PAY");
     }
 
     // ---------- внутреннее ----------
@@ -1085,8 +1121,8 @@ contract SementsulV3Pool {
             return (false, 0);
         }
 
-        bool isReversal = (zeroForOne && _reversal.lastDirection == -1)
-            || (!zeroForOne && _reversal.lastDirection == 1);
+        bool isReversal =
+            (zeroForOne && _reversal.lastDirection == -1) || (!zeroForOne && _reversal.lastDirection == 1);
         _reversal.lastDirection = zeroForOne ? int8(1) : int8(-1);
 
         if (!isReversal) return (false, 0);
@@ -1146,27 +1182,55 @@ contract SementsulV3Pool {
     }
 
     function mostSignificantBit(uint256 x) internal pure returns (uint8 r) {
-        require(x > 0, 'Sementsul: MSB');
-        if (x >= 0x100000000000000000000000000000000) { x >>= 128; r += 128; }
-        if (x >= 0x10000000000000000) { x >>= 64; r += 64; }
-        if (x >= 0x100000000) { x >>= 32; r += 32; }
-        if (x >= 0x10000) { x >>= 16; r += 16; }
-        if (x >= 0x100) { x >>= 8; r += 8; }
-        if (x >= 0x10) { x >>= 4; r += 4; }
-        if (x >= 0x4) { x >>= 2; r += 2; }
+        require(x > 0, "Sementsul: MSB");
+        if (x >= 0x100000000000000000000000000000000) {
+            x >>= 128;
+            r += 128;
+        }
+        if (x >= 0x10000000000000000) {
+            x >>= 64;
+            r += 64;
+        }
+        if (x >= 0x100000000) {
+            x >>= 32;
+            r += 32;
+        }
+        if (x >= 0x10000) {
+            x >>= 16;
+            r += 16;
+        }
+        if (x >= 0x100) {
+            x >>= 8;
+            r += 8;
+        }
+        if (x >= 0x10) {
+            x >>= 4;
+            r += 4;
+        }
+        if (x >= 0x4) {
+            x >>= 2;
+            r += 2;
+        }
         if (x >= 0x2) r += 1;
     }
 
     function leastSignificantBit(uint256 x) internal pure returns (uint8 r) {
-        require(x > 0, 'Sementsul: LSB');
+        require(x > 0, "Sementsul: LSB");
         r = 255;
-        if (x & type(uint128).max > 0) r -= 128; else x >>= 128;
-        if (x & type(uint64).max > 0) r -= 64; else x >>= 64;
-        if (x & type(uint32).max > 0) r -= 32; else x >>= 32;
-        if (x & type(uint16).max > 0) r -= 16; else x >>= 16;
-        if (x & type(uint8).max > 0) r -= 8; else x >>= 8;
-        if (x & 0xf > 0) r -= 4; else x >>= 4;
-        if (x & 0x3 > 0) r -= 2; else x >>= 2;
+        if (x & type(uint128).max > 0) r -= 128;
+        else x >>= 128;
+        if (x & type(uint64).max > 0) r -= 64;
+        else x >>= 64;
+        if (x & type(uint32).max > 0) r -= 32;
+        else x >>= 32;
+        if (x & type(uint16).max > 0) r -= 16;
+        else x >>= 16;
+        if (x & type(uint8).max > 0) r -= 8;
+        else x >>= 8;
+        if (x & 0xf > 0) r -= 4;
+        else x >>= 4;
+        if (x & 0x3 > 0) r -= 2;
+        else x >>= 2;
         if (x & 0x1 > 0) r -= 1;
     }
 
@@ -1277,7 +1341,7 @@ contract SementsulV3Pool {
             }
 
             position.liquidity = LiquidityMath.addDelta(position.liquidity, liquidityDelta);
-            require(sqrtPriceX96 != 0, 'Sementsul: NOT_INITIALIZED');
+            require(sqrtPriceX96 != 0, "SEM: NO_INT");
         }
 
         // Снимок комиссии, от которого потом считается начисленное.
