@@ -591,15 +591,16 @@ export const ARTICLES_EN = [
         p: [
           'V2 factory — 0x6f950C2212754f54Cf4e99EBA6c3F699725B89b6. Creates pairs and stores the list of all pairs. It has no owner and no fee switch: the 0.25% rate is fixed in the code.',
           'V2 router — 0x2069336bD5E70c4F359Ff4142a8B072D074cbbe6. Swaps, adding and withdrawing liquidity in V2 pairs go through it. It does not trust the pair address but recomputes it through the factory.',
-          'V3 factory — 0xc0b597bee57bba0aae2ce9e73e83217331a24dd9. Creates concentrated pools in four fee tiers and stores the JIT protection delays.',
-          'V3 router — 0xf98b7f4effb34dae1f785010ecf71ff796e7fdd1. Swaps and work with positions in V3 pools.',
+          'V3 factory — 0x47488ff4698ebc7cedf1df0476072a3c3d9aa9c3. Creates concentrated pools in four fee tiers and stores the JIT protection delays. Redeployed on 1 December 2026: in the previous version anyone could set the opening price of a new pool, and the first liquidity provider was forced to deposit at that rate.',
+          'V3 router — 0x8c1aa13258928e3af969f8f46666dd7dba0b052d. Swaps and work with positions in V3 pools.',
         ],
       },
       {
         h: 'Our pools',
         p: [
-          'USDT / WBNB, V3 — 0x37c7702B589c69D1e4f4ad32E19f372ED6780278. Tier 0.05%, tick spacing 10. The price at creation was taken from the deepest Pancake pool, so the pool opened at the market rather than at an assigned rate.',
-          'The previous pool for the same pair — 0x3688726E5811E766A0cA014dCEC24622c0d02583. Its code had a defect: the first entry into a new tick range in a pool where fees had already accumulated recorded a wrong fee snapshot for the position, and the position stopped responding to withdrawal. The defect is fixed and the pool was recreated; the old one is left only so that the history and one locked position can be seen. There is no need to use it.',
+          'USDT / WBNB, V3 — 0x099511Abd308B9bfCbdbcDE21e13e0AD00d2D504. Tier 0.05%, tick spacing 10. The price at creation was taken from the deepest Pancake pool, so the pool opened at the market rather than at an assigned rate.',
+          'WBNB / slisBNB, V3 — 0xcd1500ba60083856629569C15c212c4388f61417. Tier 0.25%, tick spacing 50. A second tier, so that it is visible that the factory creates pools in different tiers and the router tells them apart.',
+          'The previous pools for the same pairs — 0x3688726E5811E766A0cA014dCEC24622c0d02583 and 0x37c7702B589c69D1e4f4ad32E19f372ED6780278. Both were created by the old factory, where a stranger could set the opening price. The first also had a defect: the first entry into a new tick range in a pool where fees had already accumulated recorded a wrong fee snapshot for the position, and the position stopped responding to withdrawal. They are left only so that the history can be seen and the remains withdrawn. Do not trade in them.',
           'Pools are created via create2, so a pool address can be computed in advance — before the creation transaction. The factory returns it with the poolFor method for V3 and getPair for V2.',
         ],
       },
