@@ -457,6 +457,30 @@ export function buildMintV3({ pool, recipient, tickLower, tickUpper, liquidity }
   }
 }
 
+// mintInitial(uint160 sqrtPriceX96, int24 tickLower, int24 tickUpper, uint128 amount)
+//
+// Открыть пул самостоятельно. Отличие от buildMintV3 в том, что здесь задаётся
+// ещё и начальная цена — и в той же транзакции. Это важно: пул, созданный без
+// цены, раньше мог получить её от любого желающего, и первый LP обязан был
+// зайти по чужому курсу. Теперь цена и ликвидность появляются одновременно,
+// поэтому перехватывать нечего.
+//
+// Работает только на пуле, у которого цены ещё нет. Повторный вызов откатится:
+// цена пишется один раз.
+export function buildMintInitialV3({ pool, sqrtPriceX96, tickLower, tickUpper, liquidity }) {
+  return {
+    to: pool,
+    data:
+      SEL.mintInitial +
+      encUint(sqrtPriceX96) +
+      encUint(tickLower) +
+      encUint(tickUpper) +
+      encUint(liquidity),
+    value: 0n,
+    kind: 'mint-initial-v3',
+  }
+}
+
 // burn(int24,int24,uint128) — снять ликвидность, комиссии остаются в позиции.
 export function buildBurnV3({ pool, tickLower, tickUpper, liquidity }) {
   return {

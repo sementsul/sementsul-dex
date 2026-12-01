@@ -80,6 +80,10 @@ export const SEL = {
   positions: selector('positions(bytes32)'),
   ticks: selector('ticks(int24)'),
   initializePrice: selector('initializePrice(uint160)'),
+  // Атомарный бутстрап пула: задаёт цену и заливает первую ликвидность одной
+  // транзакцией. Обычному LP нужен именно он — initializePrice оставлен только
+  // администратору фабрики, чтобы посторонний не мог выбрать начальный курс.
+  mintInitial: selector('mintInitial(uint160,int24,int24,uint128)'),
   createPool: selector('createPool(address,address,uint24)'),
   createPair: selector('createPair(address,address)'),
   allPoolsLength: selector('allPoolsLength()'),

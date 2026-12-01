@@ -29,7 +29,12 @@ const input = {
   language: 'Solidity',
   sources,
   settings: {
-    optimizer: { enabled: true, runs: 200 },
+    // MUST match foundry.toml (optimizer_runs = 1). This file previously used
+    // 200 while Foundry used 1, so the tests exercised bytecode that was not
+    // the bytecode being deployed: the factory fitted under runs=1 and did not
+    // fit under runs=200. A size check that disagrees with the artefact you
+    // ship is worse than no check.
+    optimizer: { enabled: true, runs: 1 },
     // BSC поддерживает Shanghai (PUSH0), но не Cancun: иначе байткод
     // не примется сетью.
     evmVersion: 'shanghai',

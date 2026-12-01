@@ -35,8 +35,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const artifacts = JSON.parse(readFileSync(join(ROOT, 'src', 'contracts', 'artifacts.json'), 'utf8'))
 
 const WBNB = '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c'
-const V3_FACTORY = '0xc0B597BeE57bba0aaE2CE9E73e83217331a24dD9'
-const POOL = '0x37c7702B589c69D1e4f4ad32E19f372ED6780278'
+// Redeployed 2026-12-01 with the opening-price fix. The old factory is left out
+// on purpose: contracts must be pointed at the factory whose code carries the
+// admin check on initializePrice.
+const V3_FACTORY = '0x47488ff4698ebc7cedf1df0476072a3c3d9aa9c3'
+const POOL = '0x099511Abd308B9bfCbdbcDE21e13e0AD00d2D504'
 
 const RPC_READ = process.env.BSC_RPC ?? 'https://bsc-rpc.publicnode.com'
 const RPC_PRIVATE = 'https://bscrpc.pancakeswap.finance'
