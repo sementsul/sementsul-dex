@@ -11,7 +11,7 @@
 // Верификация нужна не для галочки: без неё на BscScan виден только байткод,
 // и проверить, что контракт делает именно то, что обещано, никто не может.
 
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createPublicClient, http } from 'viem'
@@ -53,10 +53,20 @@ const artifacts = JSON.parse(readFileSync(join(ROOT, 'src', 'contracts', 'artifa
 
 // Оптимизатор должен совпадать с тем, чем контракт собирался, иначе
 // верификация не сойдётся по байткоду и её отклонят.
+// Оптимизатор должен совпадать с тем, чем контракт собирался, иначе
+// верификация не сойдётся по байткоду и её отклонят.
+//
+// Здесь стояло runs: 200, а деплой шёл с runs: 1 (scripts/compile.mjs и
+// foundry.toml). Из-за этого Etherscan собирал ДРУГОЙ байткод и отвечал
+// "Compiled contract deployment bytecode does NOT match". Ровно та же
+// рассинхронизация один раз уже стоила нам неверного размера фабрики:
+// тесты гоняли байткод 24 564, а в сеть уходил 24 914. Держим одно число.
 const SETTINGS = {
-  optimizer: { enabled: true, runs: 200 },
+  optimizer: { enabled: true, runs: 1 },
   evmVersion: 'shanghai',
 }
+
+const SOLC_VERSION = 'v0.8.24+commit.e11b9ed9'
 
 /// Какие файлы нужны для сборки каждого контракта.
 ///
@@ -64,11 +74,18 @@ const SETTINGS = {
 /// библиотек нет. Но компилятору всё равно нужны ВСЕ импортируемые файлы —
 /// он собирает их в один стандартный JSON-вход.
 function sourcesFor() {
+  // Перечисляем ВСЕ .sol из contracts/, а не фиксированный список.
+  //
+  // Прежний список из семи имён не содержал SementsulSwapRouter.sol,
+  // SementsulV3Quoter.sol и SementsulPoolViewAdapter.sol, поэтому
+  // standard-json не находил контракт и Etherscan отвечал "Unable to locate
+  // ContractName ... did you specify the correct Contract Name ?". Файл,
+  // которого нет во входе, невозможно и скомпилировать, и найти.
   const dir = join(ROOT, 'contracts')
   const out = {}
-  for (const f of ['SementsulV2.sol', 'SementsulV3.sol', 'SementsulV3Router.sol', 'SementsulV3Math.sol', 'SementsulRouter.sol', 'SementsulToken.sol', 'interfaces.sol']) {
-    const p = join(dir, f)
-    if (existsSync(p)) out['contracts/' + f] = { content: readFileSync(p, 'utf8') }
+  for (const f of readdirSync(dir)) {
+    if (!f.endsWith('.sol')) continue
+    out['contracts/' + f] = { content: readFileSync(join(dir, f), 'utf8') }
   }
   return out
 }
@@ -78,6 +95,32 @@ const CONTRACTS = [
   { name: 'SementsulV3Factory', address: deployments.v3Factory, ctor: [deployments.v3FeeTiers, deployments.v3TickSpacingsForVerify ?? [1, 10, 50, 200], deployments.admin] },
   { name: 'SementsulRouter', address: deployments.router, ctor: [deployments.factory, deployments.wbnb] },
   { name: 'SementsulV3Router', address: deployments.v3Router, ctor: [deployments.v3Factory, deployments.wbnb] },
+  // Стандартный SwapRouter и Quoter держат адреса фабрики и WBNB в
+  // неизменяемых полях конструктора. Без их верификации роутер, через который
+  // идут свопы, на BscScan выглядит просто байткодом — проверить, к какой
+  // фабрике он привязан, невозможно.
+  {
+    name: 'SementsulSwapRouter',
+    artifact: 'SementsulSwapRouter',
+    address: deployments.v3RouterStd,
+    ctor: [deployments.v3Factory, deployments.wbnb],
+  },
+  {
+    name: 'SementsulV3Quoter',
+    artifact: 'SementsulV3Quoter',
+    address: deployments.v3Quoter,
+    ctor: [deployments.v3Factory, deployments.wbnb],
+  },
+  // Адаптер чтения пула: в конструктор приходит ОДИН адрес — тот пул, который
+  // он обслуживает. Адаптер задеплоен под пул WBNB/USDT 0.05%, поэтому
+  // аргумент берём именно оттуда, а не от рабочего пула slisBNB: подставить
+  // сюда чужой адрес значит получить отказ верификации.
+  {
+    name: 'SementsulPoolViewAdapter',
+    artifact: 'SementsulPoolViewAdapter',
+    address: deployments.poolViewAdapter,
+    ctor: [deployments.wbnbUsdtV3Pool],
+  },
   // Токен верифицируется тем же способом. Его может не быть — тогда строка
   // просто пропускается: биржа работает и без выпущенного SEM.
   {
@@ -271,7 +314,12 @@ async function main() {
           ? ['uint24']
           : c.name === 'SementsulToken'
             ? ['address', 'uint256']
-            : ['address', 'address']
+            // Адаптер принимает ровно один адрес — пул, который обслуживает.
+            // Без этой ветки он получал тип ['address','address'] по общему
+            // правилу и падал на кодировании: параметров два, значение одно.
+            : c.name === 'SementsulPoolViewAdapter'
+              ? ['address']
+              : ['address', 'address']
 
     let ctorArgsHex = ''
     try {
