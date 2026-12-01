@@ -122,6 +122,11 @@ export async function listV3Pools({ max = 200 } = {}) {
 // оракул — отдельная инфраструктура, поэтому схема простая и явная: если в
 // пуле есть USDT, цена берётся из него; иначе идём в пул токена с USDT.
 //
+// ВАЖНО: это формула для V2, и удвоение здесь осмысленно именно там. В пуле
+// постоянного произведения арбитраж держит половины равными по стоимости,
+// поэтому стоимость всего пула — ровно удвоенная стейбловая половина.
+// Для V3 это неверно, там своя функция ниже.
+//
 // Возврат null означает «не знаю», и интерфейс обязан показать прочерк.
 // Ноль здесь был бы ложью: пользователь решил бы, что пул пустой.
 export async function pairTvlDollars(token0, token1, reserve0, reserve1, decimals0, decimals1) {
@@ -145,6 +150,47 @@ export async function pairTvlDollars(token0, token1, reserve0, reserve1, decimal
     if (price !== null) return amt * price * 2
   }
   return null
+}
+
+// TVL концентрированной позиции V3.
+//
+// Переиспользовать pairTvlDollars здесь нельзя, и это не придирка: там
+// стейбловая половина удваивается, а в V3 половины НЕ равны. Позиция живёт в
+// узкой полосе, и как только цена уходит к её границе, состав перекашивается
+// почти целиком в один токен.
+//
+// Насколько врёт удвоение — зависит от перекоса, и это стоит держать в голове:
+//   в центре полосы (50/50)  ошибки нет,
+//   30/70                     завышение 1.40x,
+//   5/95                      завышение 1.90x,
+//   у самой границы           завышение 2.00x.
+// У нашего пула BTW/USDT это дало $896 при реальных $449.
+//
+// price — сколько единиц token1 стоит один token0, то есть то же отношение,
+// что отдаёт slot0 после поправки на decimals.
+export async function v3TvlDollars(token0, token1, bal0, bal1, decimals0, decimals1, price) {
+  const t0 = token0.toLowerCase()
+  const t1 = token1.toLowerCase()
+  const usdt = USDT.toLowerCase()
+
+  const human0 = Number(bal0) / 10 ** decimals0
+  const human1 = Number(bal1) / 10 ** decimals1
+
+  const priceOk = typeof price === 'number' && Number.isFinite(price) && price > 0
+
+  // Оба токена — стейбл (например USDC/USDT): цена не нужна вовсе.
+  if ((t0 === usdt || t1 === usdt) && priceOk) {
+    // Цена из slot0 связывает обе половины, поэтому одного слагаемого хватает,
+    // чтобы получить доллары, когда в паре есть USDT.
+    if (t1 === usdt) return human0 * price + human1
+    // price — это token1 за USDT, значит второе слагаемое надо делить.
+    return human0 + human1 / price
+  }
+
+  // USDT в паре нет — оцениваем каждый токен отдельно и складываем.
+  const [p0, p1] = await Promise.all([priceInUsdt(token0), priceInUsdt(token1)])
+  if (p0 === null || p1 === null) return null
+  return human0 * p0 + human1 * p1
 }
 
 // Цена токена в USDT по пулу с USDT на нашей фабрике. Кешируем: экран пулов
@@ -268,13 +314,15 @@ export async function describeV3Pool(address) {
 
   // В V3 liquidity — не сумма токенов, а множитель в формуле. TVL считаем по
   // фактическим балансам контракта: в них лежит всё, что не забрано.
+  // Формула отдельная, не pairTvlDollars: там удвоение, которое в V3 даёт
+  // завышение ровно вдвое на пуле вроде BTW/USDT.
   const [bal0Hex, bal1Hex] = await batchCall([
     { to: token0, data: SEL.balanceOf + encAddress(address) },
     { to: token1, data: SEL.balanceOf + encAddress(address) },
   ])
   const bal0 = decUint(bal0Hex, 0)
   const bal1 = decUint(bal1Hex, 0)
-  const tvl = await pairTvlDollars(token0, token1, bal0, bal1, meta0.decimals, meta1.decimals)
+  const tvl = await v3TvlDollars(token0, token1, bal0, bal1, meta0.decimals, meta1.decimals, price)
 
   return {
     address,

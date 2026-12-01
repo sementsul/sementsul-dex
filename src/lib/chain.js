@@ -118,6 +118,10 @@ const POPULAR = [
   { symbol: 'FIL', name: 'Filecoin', decimals: 18, address: '0x0D8Ce2A99Bb6e3B7Db580eD848240e4a0F9aE153' },
   { symbol: 'EOS', name: 'EOS Token', decimals: 18, address: '0x56b6fB708fC5732DEC1Afc8D8556423A2EDcCbD6' },
   { symbol: 'TRX', name: 'TRON', decimals: 18, address: '0x85EAC5Ac2F758618dFa09bDBe0cf174e7d574D5B' },
+  // BTW добавлен 01.12.2026 вместе с пулом BTW/USDT 0.25% в нашей фабрике.
+  // Проверено на цепи: symbol() = "BTW", decimals() = 18, эмиссия 10 млрд,
+  // налога на трансфер не найдено. decimals 18 — как у USDT в паре.
+  { symbol: 'BTW', name: 'BTW', decimals: 18, address: '0x444045b0ee1ee319a660a5e3d604ca0ffa35acaa' },
 ]
 
 const LOGO = (symbol) => `https://tokens.pancakeswap.finance/images/symbol/${symbol.toLowerCase()}.png`
